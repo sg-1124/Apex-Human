@@ -5,11 +5,12 @@ import type { ReactNode } from "react";
 import { useApp } from "@/lib/store";
 import HomeGate from "./HomeGate";
 import Shell from "./Shell";
+import TeamModal from "./TeamModal";
 import Toast from "./Toast";
 
 /**
  * Signed out: Landing (or Log in in place) on `/`; `/reset` is public.
- * Signed in: `/create` with no shell; every other page inside the shell.
+ * Signed in: `/create` with no shell; every other page inside the shell, with the Create-a-team form.
  */
 export default function AppFrame({ children }: { children: ReactNode }) {
   const { user } = useApp();
@@ -28,6 +29,7 @@ export default function AppFrame({ children }: { children: ReactNode }) {
   return (
     <>
       <Shell>{children}</Shell>
+      <TeamModal />
       <Toast />
     </>
   );

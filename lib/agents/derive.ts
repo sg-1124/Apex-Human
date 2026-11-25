@@ -52,6 +52,26 @@ export function liveAgentCount(agentIds: string[], jobs: LiveJob[]): number {
     .length;
 }
 
+export type KpiLead = { status: string; score: number; review: string };
+export type TeamKpis = { meetings: number; pipeline: number; leads: number; avgScore: number | null };
+
+const PIPELINE = new Set(["contacted", "engaged", "replied"]);
+
+/**
+ * Team numbers from the members' leads. Only accepted leads count.
+ * In pipeline = contacted, engaged or replied. Avg lead score is null with no leads.
+ */
+export function teamKpis(leads: KpiLead[], meetings: number): TeamKpis {
+  const accepted = leads.filter((l) => l.review === "accepted");
+  const total = accepted.reduce((sum, l) => sum + (Number.isFinite(l.score) ? l.score : 0), 0);
+  return {
+    meetings: Math.max(0, meetings | 0),
+    pipeline: accepted.filter((l) => PIPELINE.has(l.status)).length,
+    leads: accepted.length,
+    avgScore: accepted.length ? Math.round(total / accepted.length) : null,
+  };
+}
+
 export type MeetingSettings = {
   type: string;
   duration: number;

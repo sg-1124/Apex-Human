@@ -36,6 +36,10 @@ type AppValue = AppInitial & {
   setSidebarCollapsed: (v: boolean) => void;
   activeTeamId: string | null;
   setActiveTeamId: (id: string | null) => void;
+  /** The global "Create a team" form. `members` are ticked when it opens. */
+  teamModal: { open: boolean; members: string[] };
+  openTeamModal: (members?: string[]) => void;
+  closeTeamModal: () => void;
 };
 
 const AppContext = createContext<AppValue | null>(null);
@@ -46,6 +50,9 @@ export function AppProvider({ initial, children }: { initial: AppInitial; childr
   const [toast, setToast] = useState<ToastState>(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [activeTeamId, setActiveTeamId] = useState<string | null>(null);
+  const [teamModal, setTeamModal] = useState<{ open: boolean; members: string[] }>({ open: false, members: [] });
+  const openTeamModal = useCallback((members: string[] = []) => setTeamModal({ open: true, members }), []);
+  const closeTeamModal = useCallback(() => setTeamModal({ open: false, members: [] }), []);
   const toastId = useRef(0);
   const dataRef = useRef(data);
   dataRef.current = data;
@@ -102,6 +109,9 @@ export function AppProvider({ initial, children }: { initial: AppInitial; childr
       setSidebarCollapsed,
       activeTeamId,
       setActiveTeamId,
+      teamModal,
+      openTeamModal,
+      closeTeamModal,
     }),
     [
       initial.user,
@@ -116,6 +126,9 @@ export function AppProvider({ initial, children }: { initial: AppInitial; childr
       persistOrRollback,
       sidebarCollapsed,
       activeTeamId,
+      teamModal,
+      openTeamModal,
+      closeTeamModal,
     ],
   );
 
