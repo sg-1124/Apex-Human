@@ -3886,7 +3886,7 @@ p.lp-auth-note svg {
   margin-bottom: 28px;
   padding: 20px 22px 18px;
   border-radius: var(--r-card);
-  background: var(--ink);
+  background: var(--violet);
   color: #fff;
 }
 
@@ -3921,7 +3921,7 @@ p.lp-auth-note svg {
 .db-filters button[aria-pressed="true"] {
   border-color: #fff;
   background: #fff;
-  color: var(--ink);
+  color: var(--violet);
 }
 
 .db-live {
@@ -4056,8 +4056,8 @@ p.lp-auth-note svg {
 }
 
 .db-agent.is-working .db-agent-task {
-  background: var(--violet);
-  color: #fff;
+  background: #fff;
+  color: var(--violet);
 }
 
 .db-more {
