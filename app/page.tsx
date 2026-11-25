@@ -1,14 +1,6 @@
-import HomeGate from "@/components/HomeGate";
-import SignedInHome from "@/components/SignedInHome";
-import { currentUser } from "@/lib/auth/actions";
-import { listWorkspacesFor } from "@/lib/workspaces/scope";
+import ChatHome from "./ChatHome";
 
-export const dynamic = "force-dynamic";
-
-export default async function HomePage() {
-  const user = await currentUser();
-  if (!user) return <HomeGate />;
-
-  const workspaces = await listWorkspacesFor(user.accountId, user.workspaceId);
-  return <SignedInHome user={user} workspaces={workspaces} />;
+// Signed out, AppFrame shows the landing page instead. Signed in, `/` is the Chat home.
+export default function HomePage() {
+  return <ChatHome />;
 }
