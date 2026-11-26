@@ -4,6 +4,7 @@ import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { useApp } from "@/lib/store";
 import HomeGate from "./HomeGate";
+import QueueRunner from "./QueueRunner";
 import Shell from "./Shell";
 import TeamModal from "./TeamModal";
 import Toast from "./Toast";
@@ -30,6 +31,7 @@ export default function AppFrame({ children }: { children: ReactNode }) {
     <>
       <Shell>{children}</Shell>
       <TeamModal />
+      <QueueRunner />
       <Toast />
     </>
   );

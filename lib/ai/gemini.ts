@@ -14,8 +14,11 @@ export const AI_NOT_SET_UP =
   "AI isn't set up on this server, so I can't do that. Ask your admin to add the Gemini API key.";
 
 const key = () => process.env.GEMINI_API_KEY?.trim() ?? "";
-/** gemini-2.5-flash (the spec's model) is closed to new Google accounts, so the default is gemini-3.8-flash. */
-const chatModel = () => process.env.GEMINI_MODEL?.trim() || "gemini-3.8-flash";
+/**
+ * gemini-2.5-flash (the spec's model) is closed to new Google accounts, and the newer flash models were
+ * overloaded in testing, so the default is gemini-3.1-flash-lite (the owner's choice).
+ */
+const chatModel = () => process.env.GEMINI_MODEL?.trim() || "gemini-3.1-flash-lite";
 
 export function isAIConfigured(): boolean {
   return key().length > 0;

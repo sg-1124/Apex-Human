@@ -4428,6 +4428,189 @@ p.lp-auth-note svg {
   color: var(--graphite);
 }
 
+/* Agent page: work lists and tasks */
+
+.ad-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ad-item-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ad-more summary {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--violet);
+  cursor: pointer;
+}
+
+.ad-more p {
+  margin-top: 8px;
+}
+
+.ad-tasks {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ad-task {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--fog);
+}
+
+.ad-task:last-child {
+  border-bottom: 0;
+}
+
+.ad-task-status.is-running,
+.ad-task-status.is-queued {
+  background: var(--lavender-light);
+  color: var(--violet);
+}
+
+.ad-task-status.is-failed {
+  background: #feecec;
+  color: #b91c1c;
+}
+
+/* Emails */
+
+.em-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.em-split {
+  display: grid;
+  grid-template-columns: minmax(240px, 340px) 1fr;
+  gap: 16px;
+  align-items: start;
+}
+
+.em-list {
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  max-height: 70vh;
+  overflow-y: auto;
+}
+
+.em-row {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  font-family: var(--sans);
+  text-align: left;
+  cursor: pointer;
+}
+
+.em-row:hover {
+  background: var(--parchment);
+}
+
+.em-row.is-open {
+  background: var(--lavender-light);
+}
+
+.em-row-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.em-row-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--carbon);
+}
+
+.em-row-subject {
+  overflow: hidden;
+  font-size: 13px;
+  color: var(--slate);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.em-view {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 22px;
+}
+
+.em-subject {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.em-meta {
+  margin: 0;
+  font-size: 13px;
+  color: var(--graphite);
+}
+
+.em-body {
+  margin: 8px 0;
+  padding: 16px;
+  border: 1px solid var(--ash);
+  border-radius: 12px;
+  font-size: 14px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+
+.em-why {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--parchment);
+}
+
+.em-why h4 {
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.em-why p {
+  margin: 0;
+  font-size: 14px;
+  color: var(--slate);
+}
+
+.em-note {
+  margin: 4px 0 0;
+}
+
+@media (max-width: 767px) {
+  .em-split {
+    grid-template-columns: 1fr;
+  }
+
+  .em-list {
+    max-height: 40vh;
+  }
+}
+
 @media (max-width: 767px) {
   .pg {
     padding: 20px 16px 48px;

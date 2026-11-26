@@ -17,6 +17,9 @@ import {
 } from "@/lib/leads/actions";
 import type { LeadDetail, LeadRow } from "@/lib/leads/store";
 import { LEAD_STAGES, STAGE_LABEL, nextStage } from "@/lib/leads/types";
+import { enqueueOutreachJob, getJobStatus } from "@/lib/jobs/actions";
+import { runToast } from "@/lib/jobs/summary";
+import { runQueuedJobs } from "@/lib/jobs/useAgentWork";
 import { useApp, useLiveAgents } from "@/lib/store";
 import { useConfirmClick } from "@/lib/useConfirmClick";
 import { safeUrl } from "@/lib/url/safeUrl";
@@ -33,6 +36,7 @@ export default function LeadsPage() {
   const [stageFilter, setStageFilter] = useState("");
   const [modal, setModal] = useState<ModalKind>(null);
   const [open, setOpen] = useState<LeadRow | null>(null);
+  const [drafting, setDrafting] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -63,6 +67,23 @@ export default function LeadsPage() {
     if (!res.ok) return showToast(res.error, "error");
     showToast(`${l.name} moved to ${STAGE_LABEL[res.stage] ?? res.stage}`);
     void load();
+  }
+
+  async function outreach(l: LeadRow) {
+    if (drafting) return;
+    setDrafting(l.id);
+    try {
+      const res = await enqueueOutreachJob(l.id);
+      if (!res.ok) return showToast(res.error, "error");
+      await runQueuedJobs();
+      const t = runToast(await getJobStatus(res.jobId));
+      showToast(t.text, t.kind);
+      void load();
+    } catch {
+      showToast("Something went wrong. Please try again.", "error");
+    } finally {
+      setDrafting(null);
+    }
   }
 
   async function remove(l: LeadRow) {
@@ -200,10 +221,10 @@ export default function LeadsPage() {
                           <button
                             type="button"
                             className="lp-btn lp-btn-ghost lp-btn-sm"
-                            disabled
-                            title="Outreach runs come in the next step of the build"
+                            onClick={() => void outreach(l)}
+                            disabled={Boolean(drafting)}
                           >
-                            Run outreach
+                            {drafting === l.id ? "Running…" : "Run outreach"}
                           </button>
                           <button
                             type="button"

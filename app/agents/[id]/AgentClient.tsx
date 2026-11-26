@@ -4,13 +4,21 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, type FormEvent } from "react";
+import DraftActions from "@/components/DraftActions";
 import EmptyState from "@/components/EmptyState";
 import Icon from "@/components/landing/Icon";
 import { AGENT_TYPES, capLabel, isEngineReady } from "@/lib/agentTypes";
 import { agentNow, capMode, effectiveAgent, meetingSettings } from "@/lib/agents/derive";
 import { useAgentOps } from "@/lib/agents/useAgentOps";
 import { useAgentStats } from "@/lib/agents/useAgentStats";
+import { tierOf } from "@/lib/ai/engineTypes";
 import { hourLabel } from "@/lib/calendar";
+import { toLine } from "@/lib/emails/mailto";
+import { markSent } from "@/lib/emails/actions";
+import { enqueueJob, getJobStatus, sendProposal } from "@/lib/jobs/actions";
+import { BUSY_LABEL, STATUS_LABEL, jobSummary, runToast } from "@/lib/jobs/summary";
+import { runQueuedJobs, useAgentWork } from "@/lib/jobs/useAgentWork";
+import type { AgentWork } from "@/lib/jobs/work";
 import { useApp } from "@/lib/store";
 import { agentImage, statusPill } from "@/lib/visuals";
 
@@ -21,9 +29,11 @@ const HOURS = Array.from({ length: 11 }, (_, i) => 8 + i); // 8 AM – 6 PM
 
 export default function AgentClient({ id }: { id: string }) {
   const router = useRouter();
-  const { data, showToast } = useApp();
+  const { data, showToast, refreshNavCounts } = useApp();
   const { saveConfig, setPaused, remove } = useAgentOps();
   const stats = useAgentStats()[id];
+  const { work, reload } = useAgentWork(id);
+  const [running, setRunning] = useState<string | null>(null);
 
   const base = data.agents.find((a) => a.id === id);
   const state = data.states.find((s) => s.agentId === id);
@@ -49,7 +59,13 @@ export default function AgentClient({ id }: { id: string }) {
 
   const agent = effectiveAgent(base, config);
   const paused = Boolean(state?.paused);
-  const now = agentNow(id, paused, []);
+  const liveJobs = (work?.jobs ?? []).map((j) => ({
+    agentId: j.agentId,
+    kind: j.kind,
+    status: j.status,
+    leadCount: typeof j.params?.leadCount === "number" ? (j.params.leadCount as number) : undefined,
+  }));
+  const now = agentNow(id, paused, liveJobs);
   const pill = statusPill(now.status);
   const caps = agent.capabilities;
   const has = (c: string) => caps.includes(c);
@@ -86,6 +102,57 @@ export default function AgentClient({ id }: { id: string }) {
       {what}
     </button>
   );
+
+  /** Queue the run, run it now from this tab, then say what happened. */
+  async function run(kind: string) {
+    if (running) return;
+    setRunning(kind);
+    try {
+      const res = await enqueueJob({ agentId: id, kind });
+      if (!res.ok) return showToast(res.error, "error");
+      void reload();
+      await runQueuedJobs();
+      const job = await getJobStatus(res.jobId);
+      const t = runToast(job);
+      showToast(t.text, t.kind);
+      void reload();
+      void refreshNavCounts();
+    } catch {
+      showToast("Something went wrong. Please try again.", "error");
+    } finally {
+      setRunning(null);
+    }
+  }
+
+  const runBtn = (kind: string, label: string) => (
+    <button
+      type="button"
+      className="lp-btn lp-btn-primary lp-btn-sm"
+      onClick={() => void run(kind)}
+      disabled={Boolean(running) || paused}
+      title={paused ? "Resume this agent to run it" : undefined}
+    >
+      {running === kind ? BUSY_LABEL[kind] : label}
+    </button>
+  );
+
+  async function sent(draftId: string) {
+    const res = await markSent(draftId);
+    if (!res.ok) return showToast(res.error, "error");
+    showToast("Marked as sent. The lead moved to Contacted.");
+    void reload();
+    void refreshNavCounts();
+  }
+
+  async function proposalSent(pid: string) {
+    const res = await sendProposal(pid);
+    if (!res.ok) return showToast(res.error, "error");
+    showToast("Proposal marked as sent");
+    void reload();
+  }
+
+  const copied = (ok: boolean) =>
+    showToast(ok ? "Message copied" : "Couldn't copy. Select the text and copy it yourself.", ok ? "success" : "error");
 
   return (
     <div className="pg">
@@ -161,10 +228,10 @@ export default function AgentClient({ id }: { id: string }) {
             <h3 className="ad-sec-title">Leads</h3>
             <div className="pg-actions">
               {has("scrape") && later("Find leads", 8)}
-              {has("qualify") && later("Qualify leads", 7)}
+              {has("qualify") && runBtn("qualify", "Qualify leads")}
             </div>
           </div>
-          <EmptyState icon="users" title="No leads yet." />
+          <LeadsList work={work} />
         </section>
       ) : null}
 
@@ -172,9 +239,9 @@ export default function AgentClient({ id }: { id: string }) {
         <section id="sec-research" className="lp-card ad-sec">
           <div className="ad-sec-bar">
             <h3 className="ad-sec-title">Research</h3>
-            {later("Research leads", 7)}
+            {runBtn("research", "Research leads")}
           </div>
-          <EmptyState icon="search" title="No research yet." />
+          <ResearchList work={work} />
         </section>
       )}
 
@@ -182,9 +249,27 @@ export default function AgentClient({ id }: { id: string }) {
         <section id="sec-emails" className="lp-card ad-sec">
           <div className="ad-sec-bar">
             <h3 className="ad-sec-title">Emails</h3>
-            {later("Run outreach", 7)}
+            {runBtn("outreach", "Run outreach")}
           </div>
-          <EmptyState icon="mail" title="No drafts yet." />
+          {!work ? (
+            <p className="pg-note">Loading…</p>
+          ) : work.drafts.length === 0 ? (
+            <EmptyState icon="mail" title="No drafts yet." />
+          ) : (
+            <div className="ad-list">
+              {work.drafts.map((d) => (
+                <article key={d.id} className="ld-draft">
+                  <div className="ad-item-head">
+                    <strong>{d.subject}</strong>
+                    {d.status === "sent" && <span className="wz-chip">Sent</span>}
+                  </div>
+                  <span className="tbl-sub">{toLine(d)}</span>
+                  <p>{d.body}</p>
+                  <DraftActions draft={d} onMarkSent={() => void sent(d.id)} onCopied={copied} />
+                </article>
+              ))}
+            </div>
+          )}
         </section>
       )}
 
@@ -192,9 +277,46 @@ export default function AgentClient({ id }: { id: string }) {
         <section id="sec-proposals" className="lp-card ad-sec">
           <div className="ad-sec-bar">
             <h3 className="ad-sec-title">Proposals</h3>
-            {later("Generate proposals", 7)}
+            {runBtn("proposal", "Generate proposals")}
           </div>
-          <EmptyState icon="pen" title="No proposals yet." />
+          {!work ? (
+            <p className="pg-note">Loading…</p>
+          ) : work.proposals.length === 0 ? (
+            <EmptyState icon="pen" title="No proposals yet." />
+          ) : (
+            <div className="ad-list">
+              {work.proposals.map((p) => (
+                <article key={p.id} className="ld-draft">
+                  <div className="ad-item-head">
+                    <strong>{p.title}</strong>
+                    {p.status === "sent" && <span className="wz-chip">Sent</span>}
+                  </div>
+                  <span className="tbl-sub">
+                    For {p.leadName}
+                    {p.company ? ` · ${p.company}` : ""}
+                  </span>
+                  {p.products.length > 0 && (
+                    <span className="tbl-attrs">
+                      {p.products.map((name) => (
+                        <span key={name} className="wz-chip">
+                          {name}
+                        </span>
+                      ))}
+                    </span>
+                  )}
+                  <details className="ad-more">
+                    <summary>Read proposal</summary>
+                    <p>{p.body}</p>
+                  </details>
+                  <DraftActions
+                    draft={{ email: p.email, subject: p.title, body: p.body, profileUrl: null, status: p.status }}
+                    onMarkSent={() => void proposalSent(p.id)}
+                    onCopied={copied}
+                  />
+                </article>
+              ))}
+            </div>
+          )}
         </section>
       )}
 
@@ -214,7 +336,7 @@ export default function AgentClient({ id }: { id: string }) {
 
       <section id="sec-tasks" className="lp-card ad-sec">
         <h3 className="ad-sec-title">Tasks</h3>
-        <EmptyState icon="clock" title="No tasks yet." text="Work this agent runs shows here." />
+        <TasksList work={work} />
       </section>
 
       <section id="sec-performance" className="lp-card ad-sec">
@@ -246,6 +368,93 @@ export default function AgentClient({ id }: { id: string }) {
         notify={showToast}
       />
     </div>
+  );
+}
+
+function LeadsList({ work }: { work: AgentWork | null }) {
+  if (!work) return <p className="pg-note">Loading…</p>;
+  if (work.leads.length === 0) return <EmptyState icon="users" title="No leads yet." />;
+  return (
+    <div className="tbl-wrap">
+      <table className="tbl">
+        <thead>
+          <tr>
+            <th>Lead</th>
+            <th>Company</th>
+            <th>Score</th>
+          </tr>
+        </thead>
+        <tbody>
+          {work.leads.slice(0, 20).map((l) => (
+            <tr key={l.id}>
+              <td className="tbl-main">
+                <span className="tbl-name">{l.name}</span>
+                {l.fitReason && <span className="tbl-sub">{l.fitReason}</span>}
+              </td>
+              <td>{l.company || "—"}</td>
+              <td className="tbl-nowrap">{l.qualified || l.score > 0 ? `${l.score} · ${tierOf(l.score)}` : "Not scored"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function ResearchList({ work }: { work: AgentWork | null }) {
+  if (!work) return <p className="pg-note">Loading…</p>;
+  const done = work.leads.filter((l) => l.research);
+  if (done.length === 0) return <EmptyState icon="search" title="No research yet." />;
+  return (
+    <div className="ad-list">
+      {done.slice(0, 20).map((l) => (
+        <article key={l.id} className="ld-draft">
+          <strong>
+            {l.name}
+            {l.company ? ` · ${l.company}` : ""}
+          </strong>
+          <p>{l.research?.summary}</p>
+          {l.research?.angle && (
+            <span className="tbl-sub">
+              <b>Angle:</b> {l.research.angle}
+            </span>
+          )}
+        </article>
+      ))}
+    </div>
+  );
+}
+
+const when = (d: Date | string) =>
+  new Date(d).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+
+function TasksList({ work }: { work: AgentWork | null }) {
+  if (!work) return <p className="pg-note">Loading…</p>;
+  if (work.jobs.length === 0) return <EmptyState icon="clock" title="No tasks yet." text="Work this agent runs shows here." />;
+  return (
+    <ul className="ad-tasks">
+      {work.jobs.map((j) => {
+        const live = j.status === "queued" || j.status === "running";
+        const n = typeof j.params?.leadCount === "number" ? (j.params.leadCount as number) : 0;
+        return (
+          <li key={j.id} className="ad-task">
+            <div className="ad-item-head">
+              <strong>{capLabel(j.kind)}</strong>
+              <span className={`wz-chip ad-task-status is-${j.status}`}>{STATUS_LABEL[j.status] ?? j.status}</span>
+            </div>
+            <span className="tbl-sub">
+              {live
+                ? `${n} ${n === 1 ? "lead" : "leads"} · started ${when(j.createdAt)}`
+                : j.status === "failed"
+                  ? `${j.error ?? "That run didn't complete."} · ${when(j.createdAt)}`
+                  : j.status === "done"
+                    ? `${jobSummary(j.kind, j.result)} · ${when(j.finishedAt ?? j.createdAt)}`
+                    : when(j.createdAt)}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
