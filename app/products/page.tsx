@@ -8,6 +8,7 @@ import Icon from "@/components/landing/Icon";
 import Modal from "@/components/Modal";
 import {
   addProduct,
+  editProduct,
   getCatalog,
   importProductCSV,
   moveProduct,
@@ -16,7 +17,7 @@ import {
   removeFolder,
   removeProduct,
 } from "@/lib/products/actions";
-import type { Catalog, FolderRow } from "@/lib/products/store";
+import type { Catalog, FolderRow, ProductRow } from "@/lib/products/store";
 import { useApp } from "@/lib/store";
 
 const UNFILED = "unfiled";
@@ -28,6 +29,7 @@ export default function ProductsPage() {
   const [cat, setCat] = useState<(Catalog & { aiReady: boolean }) | null>(null);
   const [view, setView] = useState<View>(null);
   const [modal, setModal] = useState<ModalKind>(null);
+  const [editing, setEditing] = useState<ProductRow | null>(null);
   const [teaching, setTeaching] = useState(false);
 
   const load = useCallback(async () => {
@@ -193,7 +195,7 @@ export default function ProductsPage() {
                 <th>Category</th>
                 <th>Price</th>
                 <th>Move</th>
-                <th aria-label="Delete" />
+                <th aria-label="Actions" />
               </tr>
             </thead>
             <tbody>
@@ -233,7 +235,18 @@ export default function ProductsPage() {
                     </select>
                   </td>
                   <td className="tbl-end">
-                    <ConfirmDelete iconOnly ariaLabel={`Delete ${p.name}`} onConfirm={() => void del(p.id, p.name)} />
+                    <span className="tbl-actions">
+                      <button
+                        type="button"
+                        className="lp-btn lp-btn-ghost lp-btn-sm"
+                        aria-label={`Edit ${p.name}`}
+                        onClick={() => setEditing(p)}
+                      >
+                        <Icon name="pen" size={14} />
+                        Edit
+                      </button>
+                      <ConfirmDelete iconOnly ariaLabel={`Delete ${p.name}`} onConfirm={() => void del(p.id, p.name)} />
+                    </span>
                   </td>
                 </tr>
               ))}
@@ -264,6 +277,23 @@ export default function ProductsPage() {
               setModal(null);
               if (name) {
                 showToast(`${name} added`);
+                void load();
+              }
+            }}
+          />
+        )}
+      </Modal>
+      <Modal open={Boolean(editing)} onClose={() => setEditing(null)} title="Edit product">
+        {editing && (
+          <ProductForm
+            key={editing.id}
+            folders={cat.folders}
+            folderId={editing.folderId}
+            product={editing}
+            onDone={(name) => {
+              setEditing(null);
+              if (name) {
+                showToast(`${name} saved`);
                 void load();
               }
             }}
@@ -349,13 +379,21 @@ function FolderForm({ onDone }: { onDone: (f: FolderRow | null) => void }) {
 function ProductForm({
   folders,
   folderId,
+  product,
   onDone,
 }: {
   folders: FolderRow[];
   folderId: string | null;
+  /** When given, the form edits this product instead of adding a new one. */
+  product?: ProductRow;
   onDone: (name: string | null) => void;
 }) {
-  const [f, setF] = useState({ name: "", category: "", price: "", description: "" });
+  const [f, setF] = useState({
+    name: product?.name ?? "",
+    category: product?.category ?? "",
+    price: product?.price ?? "",
+    description: product?.description ?? "",
+  });
   const [folder, setFolder] = useState(folderId ?? "");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -365,7 +403,8 @@ function ProductForm({
     e.preventDefault();
     if (!f.name.trim()) return setError("A product name is required.");
     setBusy(true);
-    const res = await addProduct({ ...f, folderId: folder || null });
+    const input = { ...f, folderId: folder || null };
+    const res = product ? await editProduct(product.id, input) : await addProduct(input);
     setBusy(false);
     if (!res.ok) return setError(res.error);
     onDone(res.product.name);
@@ -404,7 +443,7 @@ function ProductForm({
           Cancel
         </button>
         <button type="submit" className="lp-btn lp-btn-primary" disabled={busy}>
-          {busy ? "Adding…" : "Add product"}
+          {product ? (busy ? "Saving…" : "Save changes") : busy ? "Adding…" : "Add product"}
         </button>
       </div>
     </form>

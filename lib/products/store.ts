@@ -128,6 +128,42 @@ export async function importProducts(
   return { ok: true, added: rows.length, understood: rows.filter((r) => r.understood).length, skipped, tooMany };
 }
 
+/**
+ * Saves changes to a product (name, category, price, description, folder). Extra details are kept.
+ * The AI re-reads it; if that fails, it is saved with no embedding and found by keyword.
+ */
+export async function updateProduct(
+  workspaceId: string,
+  productId: string,
+  input: Partial<ProductInput> & { folderId?: string | null },
+): Promise<Result<{ product: ProductRow }>> {
+  if (!db) return { ok: false, error: NO_DB };
+  const [current] = await db
+    .select({ attributes: products.attributes })
+    .from(products)
+    .where(and(eq(products.userId, workspaceId), eq(products.id, String(productId))))
+    .limit(1);
+  if (!current) return { ok: false, error: "This product was deleted. Refresh the page." };
+  const p = cleanProduct({ ...input, attributes: current.attributes ?? {} });
+  if (!p) return { ok: false, error: "A product name is required." };
+  const folderId = await ownFolder(workspaceId, input?.folderId ?? null);
+  if (folderId === undefined) return { ok: false, error: "That folder was deleted. Pick another one." };
+  const [vector] = await aiEmbedBatch([embeddingText(p)], "RETRIEVAL_DOCUMENT");
+  const [row] = await db
+    .update(products)
+    .set({
+      name: p.name,
+      description: p.description,
+      price: p.price,
+      category: p.category,
+      folderId,
+      embedding: vector,
+    })
+    .where(and(eq(products.userId, workspaceId), eq(products.id, String(productId))))
+    .returning(productCols);
+  return { ok: true, product: row };
+}
+
 export async function deleteProduct(workspaceId: string, productId: string): Promise<Result> {
   if (!db) return { ok: false, error: NO_DB };
   await db.delete(products).where(and(eq(products.userId, workspaceId), eq(products.id, String(productId))));

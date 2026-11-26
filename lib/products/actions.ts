@@ -33,6 +33,12 @@ export async function addProduct(input: Partial<ProductInput> & { folderId?: str
   return store.addProduct(s.userId, input ?? {});
 }
 
+export async function editProduct(productId: string, input: Partial<ProductInput> & { folderId?: string | null }) {
+  const s = await getSession();
+  if (!s) return signedOut;
+  return store.updateProduct(s.userId, String(productId), input ?? {});
+}
+
 export async function importProductCSV(csvText: string, folderId: string | null) {
   const s = await getSession();
   if (!s) return signedOut;
