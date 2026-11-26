@@ -19,7 +19,9 @@ import {
   quotaOf,
   type RunKind,
 } from "./limits";
+import { isSearchConfigured } from "@/lib/scrape/firecrawl";
 import { loadAgent, pickLeads, poolOf } from "./pool";
+import { targetOf } from "./targets";
 import { STALE_RUN_MS, STALE_SCRAPE_MS } from "./runtime";
 
 type Result<T = object> = ({ ok: true } & T) | { ok: false; error: string };
@@ -43,6 +45,8 @@ export type EnqueueInput = {
   batchSize?: number;
   teamId?: string | null;
   instruction?: string;
+  /** Lead search: how many leads to find (1–25, default 10). */
+  target?: number;
   /** true = wait for Proceed (needs_approval). */
   ask?: boolean;
 };
@@ -80,6 +84,7 @@ export async function enqueueJob(
   const agent = await loadAgent(workspaceId, String(input?.agentId ?? ""));
   if (!agent || agent.removed || agent.paused) return { ok: false, error: ERROR_TEXT.pausedOrGone };
   if (!agent.capabilities.includes(kind)) return { ok: false, error: `This agent can't run ${capLabel(kind).toLowerCase()}.` };
+  if (kind === "scrape") return enqueueScrape(workspaceId, accountId, agent, input);
   if (!isRunKind(kind)) return { ok: false, error: `${capLabel(kind)} isn't available from here yet.` };
   if (AI_KINDS.has(kind) && !isAIConfigured()) return { ok: false, error: AI_NOT_SET_UP };
   const leadIds = Array.isArray(input.leadIds) ? input.leadIds.map(String) : undefined;
@@ -121,6 +126,41 @@ export async function enqueueJob(
     })
     .returning({ id: jobs.id });
   return { ok: true, jobId: row.id, status, leadCount: picked.length };
+}
+
+/** A lead search: AI and Firecrawl set up, a request under 500 characters, target 1–25, ≤ 20 a day. */
+async function enqueueScrape(
+  workspaceId: string,
+  accountId: string,
+  agent: NonNullable<Awaited<ReturnType<typeof loadAgent>>>,
+  input: EnqueueInput,
+): Promise<Result<{ jobId: string; status: string; leadCount: number }>> {
+  if (!db) return { ok: false, error: NO_DB };
+  if (!isAIConfigured() || !isSearchConfigured()) return { ok: false, error: ERROR_TEXT.searchNotSetUp };
+  const instruction = String(input.instruction ?? "").trim();
+  if (!instruction) return { ok: false, error: "Tell me what leads to look for." };
+  if (instruction.length > INSTRUCTION_MAX) return { ok: false, error: LIMIT_TEXT.instruction };
+  const over = quotaError("scrape", await jobsUsedToday(accountId, "scrape"));
+  if (over) return { ok: false, error: over };
+  const target = targetOf(input.target);
+  const status = input.ask ? "needs_approval" : "queued";
+  const [row] = await db
+    .insert(jobs)
+    .values({
+      userId: workspaceId,
+      agentId: agent.id,
+      kind: "scrape",
+      status,
+      params: {
+        agent: { id: agent.id, name: agent.name, role: agent.role, goal: agent.goal, task: capLabel("scrape") },
+        instruction,
+        target,
+        ...(input.teamId ? { teamId: input.teamId } : {}),
+        leadCount: target,
+      },
+    })
+    .returning({ id: jobs.id });
+  return { ok: true, jobId: row.id, status, leadCount: target };
 }
 
 /** Fails running jobs that went past their time. They are never started again. */

@@ -45,7 +45,10 @@ async function post(url: string, body: unknown, timeoutMs: number): Promise<unkn
   return res.json();
 }
 
-type GenOpts = { system?: string; temperature?: number; maxTokens?: number; model?: string };
+type GenOpts = { system?: string; temperature?: number; maxTokens?: number; model?: string; timeoutMs?: number };
+
+/** The quick model that checks each search result (the spec's gemini-2.5-flash-lite is closed to new keys). */
+export const gateModel = () => process.env.GEMINI_GATE_MODEL?.trim() || "gemini-3.1-flash-lite";
 
 type GenResponse = {
   candidates?: { content?: { parts?: { text?: string }[] }; finishReason?: string }[];
@@ -74,7 +77,7 @@ async function generate(prompt: string, opts: GenOpts, extra: Record<string, unk
     },
   };
   try {
-    const json = await post(`${BASE}/${opts.model ?? chatModel()}:generateContent`, body, 30_000);
+    const json = await post(`${BASE}/${opts.model ?? chatModel()}:generateContent`, body, opts.timeoutMs ?? 30_000);
     return readCandidateText(json);
   } catch (err) {
     logError("generate", err);
