@@ -27,6 +27,10 @@ export function jobSummary(kind: string, result: Record<string, unknown> | null 
   const r = result ?? {};
   let main: string;
   switch (kind) {
+    case "scrape":
+      main = `Found ${plural(n(r.leadsFound), "new lead", "new leads")}`;
+      if (typeof r.summary === "string" && r.summary) main += ` (${r.summary})`;
+      break;
     case "research":
       main = `Researched ${plural(n(r.researched), "lead", "leads")}`;
       break;

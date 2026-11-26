@@ -4,6 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, type FormEvent } from "react";
+import ScrapeProgress from "@/app/chats/ScrapeProgress";
 import DraftActions from "@/components/DraftActions";
 import EmptyState from "@/components/EmptyState";
 import Icon from "@/components/landing/Icon";
@@ -34,6 +35,7 @@ export default function AgentClient({ id }: { id: string }) {
   const stats = useAgentStats()[id];
   const { work, reload } = useAgentWork(id);
   const [running, setRunning] = useState<string | null>(null);
+  const [scrapeJob, setScrapeJob] = useState<string | null>(null);
 
   const base = data.agents.find((a) => a.id === id);
   const state = data.states.find((s) => s.agentId === id);
@@ -97,12 +99,6 @@ export default function AgentClient({ id }: { id: string }) {
     }
   }
 
-  const later = (what: string, m: number) => (
-    <button type="button" className="lp-btn lp-btn-ghost lp-btn-sm" disabled title={`Comes in milestone ${m}`}>
-      {what}
-    </button>
-  );
-
   /** Queue the run, run it now from this tab, then say what happened. */
   async function run(kind: string) {
     if (running) return;
@@ -117,6 +113,31 @@ export default function AgentClient({ id }: { id: string }) {
       showToast(t.text, t.kind);
       void reload();
       void refreshNavCounts();
+    } catch {
+      showToast("Something went wrong. Please try again.", "error");
+    } finally {
+      setRunning(null);
+    }
+  }
+
+  /** Find leads: asks what to look for, then searches at once (target 10) and shows the live timeline. */
+  async function findLeads() {
+    if (running) return;
+    const first = agent.name.split(/\s+/)[0];
+    const what = window.prompt(`What leads should ${first} look for?`)?.trim();
+    if (!what) return;
+    setRunning("scrape");
+    try {
+      const res = await enqueueJob({ agentId: id, kind: "scrape", instruction: what, target: 10 });
+      if (!res.ok) return showToast(res.error, "error");
+      setScrapeJob(res.jobId);
+      void reload();
+      await fetch("/api/scrape", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jobId: res.jobId }),
+      }).catch(() => null);
+      void reload();
     } catch {
       showToast("Something went wrong. Please try again.", "error");
     } finally {
@@ -227,10 +248,37 @@ export default function AgentClient({ id }: { id: string }) {
           <div className="ad-sec-bar">
             <h3 className="ad-sec-title">Leads</h3>
             <div className="pg-actions">
-              {has("scrape") && later("Find leads", 8)}
+              {has("scrape") && (
+                <button
+                  type="button"
+                  className="lp-btn lp-btn-primary lp-btn-sm"
+                  onClick={() => void findLeads()}
+                  disabled={Boolean(running) || paused}
+                  title={paused ? "Resume this agent to run it" : undefined}
+                >
+                  {running === "scrape" ? BUSY_LABEL.scrape : "Find leads"}
+                </button>
+              )}
               {has("qualify") && runBtn("qualify", "Qualify leads")}
             </div>
           </div>
+          {scrapeJob && (
+            <ScrapeProgress
+              key={scrapeJob}
+              jobId={scrapeJob}
+              onFinish={(p) => {
+                if (p.status === "failed") showToast(p.error ?? "That search didn't complete. Please try again.", "error");
+                else
+                  showToast(
+                    p.leadsFound
+                      ? `Found ${p.leadsFound} ${p.leadsFound === 1 ? "lead" : "leads"} to review. Open the Pending tab in the Leads module.`
+                      : "I found no new leads for that search. Try again with more detail, for example the industry, the company size or the location.",
+                  );
+                void reload();
+                void refreshNavCounts();
+              }}
+            />
+          )}
           <LeadsList work={work} />
         </section>
       ) : null}

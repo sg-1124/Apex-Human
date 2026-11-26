@@ -32,11 +32,27 @@ export function namedPlatform(text: string): Platform | null {
   return null;
 }
 
-/** With no AI: intent mode, one query "<goal> looking to buy recommendations". */
+const ROLE_WORDS =
+  /\b(manager|managers|director|directors|head|heads|chief|ceo|cfo|coo|cto|cio|vp|vice president|founder|founders|owner|owners|officer|officers|lead|leads|controller|controllers|partner|partners|president)\b/i;
+
+/**
+ * With no AI answer. A job role "at" a kind of company → fit mode on LinkedIn (role + place).
+ * Anything else → intent mode, one query "<goal> looking to buy recommendations".
+ */
 export function fallbackPlan(instruction: string): SearchPlan {
-  const goal = String(instruction ?? "").split(".")[0].trim().slice(0, 120) || "small business";
+  const goal =
+    String(instruction ?? "")
+      .split(".")[0]
+      .replace(/^\s*(please\s+)?(find|look for|search for|get)\s+(me\s+)?(\d+\s+)?/i, "")
+      .trim()
+      .slice(0, 120) || "small business";
   const platform = namedPlatform(instruction);
-  if (platform === "linkedin") return { mode: "fit", queries: [goal], roles: [], platform };
+  const at = goal.match(/^(.+?)\s+(?:at|in|from)\s+(.+)$/i);
+  if (platform === "linkedin" || (at && ROLE_WORDS.test(at[1]))) {
+    const role = at && ROLE_WORDS.test(at[1]) ? at[1].replace(/\bon linked\s?in\b/i, "").trim() : "";
+    const rest = at ? at[2].replace(/\bon linked\s?in\b/i, "").trim() : goal;
+    return { mode: "fit", queries: [rest], roles: role ? [role] : [], platform: "linkedin" };
+  }
   return { mode: "intent", queries: [`${goal} looking to buy recommendations`], roles: [], platform };
 }
 

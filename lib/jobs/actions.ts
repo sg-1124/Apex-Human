@@ -5,6 +5,7 @@ import { getSession } from "@/lib/auth/session";
 import { db } from "@/lib/db";
 import { agentStates, agents, leads } from "@/lib/db/schema";
 import { and, eq } from "drizzle-orm";
+import type { Step } from "@/lib/scrape/steps";
 import * as store from "./store";
 import { EMPTY_AGENT_WORK, agentWork, markProposalSent, type AgentWork } from "./work";
 
@@ -54,6 +55,31 @@ export async function getJobStatus(jobId: string) {
   const s = await getSession();
   if (!s) return null;
   return store.getJob(s.userId, String(jobId));
+}
+
+export type ScrapeProgress = {
+  status: string;
+  steps: Step[];
+  leadsFound: number;
+  summary: string;
+  /** Only the fixed text stored on the job, never a raw server error. */
+  error: string | null;
+};
+
+/** The live timeline of one lead search. */
+export async function getScrapeProgress(jobId: string): Promise<ScrapeProgress | null> {
+  const s = await getSession();
+  if (!s) return null;
+  const job = await store.getJob(s.userId, String(jobId));
+  if (!job || job.kind !== "scrape") return null;
+  const r = job.result ?? {};
+  return {
+    status: job.status,
+    steps: Array.isArray(r.steps) ? (r.steps as Step[]) : [],
+    leadsFound: typeof r.leadsFound === "number" ? r.leadsFound : 0,
+    summary: typeof r.summary === "string" ? r.summary : "",
+    error: job.status === "failed" ? job.error || "That search didn't complete. Please try again." : null,
+  };
 }
 
 export async function sendProposal(proposalId: string) {

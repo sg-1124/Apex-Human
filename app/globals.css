@@ -4483,6 +4483,144 @@ p.lp-auth-note svg {
   color: #b91c1c;
 }
 
+/* Lead search timeline */
+
+.sp-card {
+  margin-bottom: 14px;
+  padding: 16px 18px;
+  border: 1px solid var(--ash);
+  border-radius: 14px;
+  background: var(--parchment);
+}
+
+.sp-wait,
+.sp-summary,
+.sp-error {
+  margin: 0;
+  font-size: 13px;
+  color: var(--graphite);
+}
+
+.sp-summary {
+  margin-top: 10px;
+  font-weight: 600;
+  color: var(--carbon);
+}
+
+.sp-error {
+  margin-top: 10px;
+  color: #b91c1c;
+}
+
+.sp-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sp-step {
+  display: flex;
+  gap: 10px;
+  padding: 6px 0;
+}
+
+.sp-dot {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  display: grid;
+  place-items: center;
+  border: 2px solid var(--violet);
+  border-radius: 999px;
+  color: #fff;
+}
+
+.sp-step.is-done .sp-dot {
+  background: var(--violet);
+}
+
+.sp-step.is-active .sp-dot {
+  border-top-color: transparent;
+  animation: sp-spin 0.9s linear infinite;
+}
+
+@keyframes sp-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sp-step.is-active .sp-dot {
+    animation: none;
+  }
+}
+
+.sp-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.sp-label {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--carbon);
+}
+
+.sp-detail {
+  font-size: 13px;
+  color: var(--graphite);
+}
+
+.sp-items {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sp-item {
+  display: flex;
+  flex-direction: column;
+  padding: 3px 0;
+  font-size: 13px;
+}
+
+.sp-item-title {
+  overflow: hidden;
+  color: var(--carbon);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.sp-item-title a {
+  color: inherit;
+}
+
+.sp-item-meta {
+  color: var(--graphite);
+}
+
+.sp-item.is-dropped .sp-item-title {
+  text-decoration: line-through;
+  color: var(--graphite);
+}
+
+.sp-item.is-done .sp-item-title {
+  font-weight: 600;
+}
+
+.sp-item.is-failed .sp-item-meta {
+  color: #b91c1c;
+}
+
+.sp-more {
+  font-size: 12px;
+  color: var(--graphite);
+}
+
 /* Emails */
 
 .em-actions {
