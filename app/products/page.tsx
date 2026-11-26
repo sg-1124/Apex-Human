@@ -21,6 +21,7 @@ import type { Catalog, FolderRow, ProductRow } from "@/lib/products/store";
 import { useApp } from "@/lib/store";
 
 const UNFILED = "unfiled";
+const NEW_FOLDER = "__new_folder__";
 type View = null | string; // null = all folders; "unfiled"; or a folder id
 type ModalKind = null | "folder" | "product" | "import";
 
@@ -30,6 +31,7 @@ export default function ProductsPage() {
   const [view, setView] = useState<View>(null);
   const [modal, setModal] = useState<ModalKind>(null);
   const [editing, setEditing] = useState<ProductRow | null>(null);
+  const [folderFor, setFolderFor] = useState<ProductRow | null>(null);
   const [teaching, setTeaching] = useState(false);
 
   const load = useCallback(async () => {
@@ -221,9 +223,14 @@ export default function ProductsPage() {
                       className="lp-field ad-select tbl-select"
                       aria-label={`Move ${p.name} to a folder`}
                       value=""
-                      onChange={(e) => e.target.value && void move(p.id, e.target.value)}
+                      onChange={(e) => {
+                        const to = e.target.value;
+                        if (to === NEW_FOLDER) setFolderFor(p);
+                        else if (to) void move(p.id, to);
+                      }}
                     >
                       <option value="">Move…</option>
+                      <option value={NEW_FOLDER}>+ New folder…</option>
                       {p.folderId && <option value={UNFILED}>Unfiled</option>}
                       {cat.folders
                         .filter((f) => f.id !== p.folderId)
@@ -264,6 +271,26 @@ export default function ProductsPage() {
                 showToast(`${f.name} created`);
                 void load();
               }
+            }}
+          />
+        )}
+      </Modal>
+      <Modal open={Boolean(folderFor)} onClose={() => setFolderFor(null)} title="New folder" width={440}>
+        {folderFor && (
+          <FolderForm
+            key={folderFor.id}
+            note={`${folderFor.name} will move into the new folder.`}
+            onDone={async (f) => {
+              const p = folderFor;
+              setFolderFor(null);
+              if (!f) return;
+              const res = await moveProduct(p.id, f.id);
+              if (!res.ok) {
+                showToast(`${f.name} created, but ${p.name} couldn't move. Try again.`, "error");
+              } else {
+                showToast(`${f.name} created. ${p.name} moved into it.`);
+              }
+              void load();
             }}
           />
         )}
@@ -335,7 +362,7 @@ function FolderSelect({ folders, value, onChange }: { folders: FolderRow[]; valu
   );
 }
 
-function FolderForm({ onDone }: { onDone: (f: FolderRow | null) => void }) {
+function FolderForm({ onDone, note }: { onDone: (f: FolderRow | null) => void; note?: string }) {
   const [name, setName] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -363,6 +390,7 @@ function FolderForm({ onDone }: { onDone: (f: FolderRow | null) => void }) {
           onChange={(e) => setName(e.target.value)}
         />
       </label>
+      {note && <p className="wz-hint">{note}</p>}
       {error && <p className="tm-error">{error}</p>}
       <div className="tm-actions">
         <button type="button" className="lp-btn lp-btn-ghost" onClick={() => onDone(null)}>
