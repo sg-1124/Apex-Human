@@ -66,12 +66,12 @@ export type ScrapeProgress = {
   error: string | null;
 };
 
-/** The live timeline of one lead search. */
+/** The live timeline of one job (a lead search, or any other step). */
 export async function getScrapeProgress(jobId: string): Promise<ScrapeProgress | null> {
   const s = await getSession();
   if (!s) return null;
   const job = await store.getJob(s.userId, String(jobId));
-  if (!job || job.kind !== "scrape") return null;
+  if (!job) return null;
   const r = job.result ?? {};
   return {
     status: job.status,

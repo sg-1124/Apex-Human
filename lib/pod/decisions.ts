@@ -1,0 +1,84 @@
+import "server-only";
+import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
+import { db } from "@/lib/db";
+import { agents, jobs } from "@/lib/db/schema";
+import { postTeamMessage, type MessageRow } from "@/lib/chat/teamMessages";
+import { marker } from "@/lib/chat/thread";
+import { cancelSummary, PROCEED_TEXT } from "./summary";
+
+type Result = { ok: true; posted: MessageRow[]; follow?: string } | { ok: false; error: string };
+
+const GONE = "This step was already handled. Refresh the chat.";
+const isId = (s: string) => /^[0-9a-f-]{36}$/i.test(s);
+
+/** Jobs of this team chat (the chat they report to, or the team they run for). */
+const ofTeam = (teamId: string) =>
+  or(sql`${jobs.params}->>'chatTeamId' = ${teamId}`, sql`${jobs.params}->>'teamId' = ${teamId}`);
+
+/** Proceed: the waiting step is queued, and its agent says it is starting. */
+export async function approveStep(workspaceId: string, teamId: string, jobId: string): Promise<Result> {
+  if (!db) return { ok: false, error: "The app's storage isn't connected." };
+  if (!isId(jobId)) return { ok: false, error: GONE };
+  const [j] = await db
+    .update(jobs)
+    .set({ status: "queued" })
+    .where(and(eq(jobs.userId, workspaceId), eq(jobs.id, jobId), eq(jobs.status, "needs_approval"), ofTeam(teamId)))
+    .returning({ id: jobs.id, agentId: jobs.agentId, kind: jobs.kind });
+  if (!j) return { ok: false, error: GONE };
+  const text = j.kind === "scrape" ? "Okay, starting the search now. I will post the results here." : PROCEED_TEXT;
+  const row = await postTeamMessage(workspaceId, teamId, j.agentId, `${text}${marker("run", j.id)}`);
+  return { ok: true, posted: row ? [row] : [], follow: j.id };
+}
+
+/**
+ * Cancel: this step and every other waiting or queued step of the team are dismissed.
+ * A running step finishes but hands nothing on. Posts a summary of the run.
+ */
+export async function cancelStep(workspaceId: string, teamId: string, jobId: string): Promise<Result> {
+  if (!db) return { ok: false, error: "The app's storage isn't connected." };
+  if (!isId(jobId)) return { ok: false, error: GONE };
+  const [pressed] = await db
+    .select({ agentId: jobs.agentId, status: jobs.status, params: jobs.params })
+    .from(jobs)
+    .where(and(eq(jobs.userId, workspaceId), eq(jobs.id, jobId), ofTeam(teamId)))
+    .limit(1);
+  if (!pressed) return { ok: false, error: GONE };
+  if (pressed.status !== "needs_approval" && pressed.status !== "queued") return { ok: false, error: GONE };
+
+  await db
+    .update(jobs)
+    .set({ status: "dismissed", finishedAt: new Date() })
+    .where(and(eq(jobs.userId, workspaceId), inArray(jobs.status, ["needs_approval", "queued"]), ofTeam(teamId)));
+
+  const runId = typeof pressed.params?.runId === "string" ? (pressed.params.runId as string) : null;
+  const run = runId
+    ? await db
+        .select({ agentId: jobs.agentId, kind: jobs.kind, status: jobs.status, result: jobs.result })
+        .from(jobs)
+        .where(and(eq(jobs.userId, workspaceId), sql`${jobs.params}->>'runId' = ${runId}`))
+        .orderBy(asc(jobs.createdAt))
+    : [];
+  const names = run.length
+    ? await db
+        .select({ id: agents.id, name: agents.name })
+        .from(agents)
+        .where(and(eq(agents.userId, workspaceId), inArray(agents.id, Array.from(new Set(run.map((r) => r.agentId))))))
+    : [];
+  const text = cancelSummary(
+    run.map((r) => ({ agentName: names.find((n) => n.id === r.agentId)?.name ?? "An agent", kind: r.kind, status: r.status, result: r.result })),
+  );
+  const row = await postTeamMessage(workspaceId, teamId, pressed.agentId, text);
+  return { ok: true, posted: row ? [row] : [] };
+}
+
+/** The newest step of this team still waiting for Proceed, if any. */
+export async function openApproval(workspaceId: string, teamId: string): Promise<string | null> {
+  if (!db) return null;
+  const [j] = await db
+    .select({ id: jobs.id })
+    .from(jobs)
+    .where(and(eq(jobs.userId, workspaceId), eq(jobs.status, "needs_approval"), ofTeam(teamId)))
+    .orderBy(sql`${jobs.createdAt} desc`)
+    .limit(1);
+  return j?.id ?? null;
+}

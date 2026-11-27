@@ -7,6 +7,7 @@ import { writeOutreach } from "@/lib/ai/outreach";
 import { writeProposal } from "@/lib/ai/proposal";
 import { qualifyLead } from "@/lib/ai/qualify";
 import { researchLead } from "@/lib/ai/research";
+import { postJobResult } from "@/lib/chat/jobPosts";
 import { searchProducts } from "@/lib/products/store";
 import { createStepLog } from "@/lib/scrape/steps";
 import {
@@ -187,6 +188,8 @@ export async function runJob(job: ClaimedJob, runStart = Date.now()): Promise<vo
     await log.flush();
     await failJob(job.id, userMessageOf(err, job.kind), result());
   }
+  // A job started from a team chat reports back there.
+  if (typeof job.params?.chatTeamId === "string") await postJobResult(job.id);
 }
 
 /**

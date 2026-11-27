@@ -49,6 +49,8 @@ export type EnqueueInput = {
   target?: number;
   /** true = wait for Proceed (needs_approval). */
   ask?: boolean;
+  /** More facts saved in params, for example the chat the job reports to ({chatTeamId, runId}). */
+  extra?: Record<string, unknown>;
 };
 
 /** Jobs of this quota made in the last 24 h, across every workspace of the account. */
@@ -122,6 +124,7 @@ export async function enqueueJob(
         ...(input.teamId ? { teamId: input.teamId } : {}),
         ...(instruction ? { instruction } : {}),
         leadCount: picked.length,
+        ...(input.extra ?? {}),
       },
     })
     .returning({ id: jobs.id });
@@ -157,6 +160,7 @@ async function enqueueScrape(
         target,
         ...(input.teamId ? { teamId: input.teamId } : {}),
         leadCount: target,
+        ...(input.extra ?? {}),
       },
     })
     .returning({ id: jobs.id });

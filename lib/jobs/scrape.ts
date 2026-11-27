@@ -1,6 +1,7 @@
 import "server-only";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { AI_NOT_SET_UP, isAIConfigured } from "@/lib/ai/gemini";
+import { postJobResult } from "@/lib/chat/jobPosts";
 import { db } from "@/lib/db";
 import { activity, leads, products } from "@/lib/db/schema";
 import { extractProspects, isSearchConfigured, planSearch, runSearches } from "@/lib/scrape/firecrawl";
@@ -196,6 +197,8 @@ export async function runScrape(job: ClaimedScrape): Promise<void> {
     const msg = err instanceof UserFacingError ? err.message : ERROR_TEXT.searchFailed;
     await failJob(job.id, msg, result());
   }
+  // A search started from a team chat reports back there.
+  if (typeof job.params?.chatTeamId === "string") await postJobResult(job.id);
 }
 
 /** Cron: one queued search from any workspace (up to 3 tries to claim one). */

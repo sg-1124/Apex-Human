@@ -3,9 +3,10 @@
 import EmptyState from "@/components/EmptyState";
 import Icon from "@/components/landing/Icon";
 import { useApp } from "@/lib/store";
+import ChatClient from "./ChatClient";
 
 export default function ChatsPage() {
-  const { data, openTeamModal } = useApp();
+  const { data, openTeamModal, activeTeamId } = useApp();
 
   if (data.teams.length === 0) {
     return (
@@ -25,9 +26,6 @@ export default function ChatsPage() {
     );
   }
 
-  return (
-    <div className="pg pg-center">
-      <EmptyState icon="message" title="Team chat is on its way" text="It arrives in a later step of the build." />
-    </div>
-  );
+  const team = data.teams.find((t) => t.id === activeTeamId) ?? data.teams[0];
+  return <ChatClient key={team.id} teamId={team.id} />;
 }
