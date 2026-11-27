@@ -2,6 +2,7 @@ import "server-only";
 import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { jobs } from "@/lib/db/schema";
+import { chainNext } from "@/lib/pod/orchestrate";
 import { resultText } from "@/lib/pod/summary";
 import { decodeBrief, encodeBrief, widen } from "./scrapeBrief";
 import { postJobMessageOnce } from "./teamMessages";
@@ -43,6 +44,8 @@ export async function postJobResult(jobId: string): Promise<void> {
       .limit(1);
     const chat = typeof j?.params?.chatTeamId === "string" ? (j.params.chatTeamId as string) : null;
     if (!j || !chat || (j.status !== "done" && j.status !== "failed")) return;
+    // Chain steps hand on to the next agent.
+    if (j.params?.pod) return void (await chainNext(jobId));
     const text = j.kind === "scrape" ? scrapeResultText(j.status, j.result, j.error, j.params) : resultText(j.kind, j.status, j.result, j.error);
     await postJobMessageOnce(j.userId, chat, j.agentId, jobId, text);
   } catch (err) {

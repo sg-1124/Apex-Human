@@ -167,9 +167,9 @@ async function enqueueScrape(
   return { ok: true, jobId: row.id, status, leadCount: target };
 }
 
-/** Fails running jobs that went past their time. They are never started again. */
-export async function reapStaleJobs(workspaceId?: string): Promise<number> {
-  if (!db) return 0;
+/** Fails running jobs that went past their time. They are never started again. Returns their ids. */
+export async function reapStaleJobs(workspaceId?: string): Promise<string[]> {
+  if (!db) return [];
   const now = Date.now();
   const rows = await db
     .update(jobs)
@@ -185,7 +185,7 @@ export async function reapStaleJobs(workspaceId?: string): Promise<number> {
       ),
     )
     .returning({ id: jobs.id });
-  return rows.length;
+  return rows.map((r) => r.id);
 }
 
 export type ClaimedJob = {

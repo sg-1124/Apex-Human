@@ -12,7 +12,7 @@ import { latestJobOf, latestTeamJob, loadTeamContext, type TeamContext } from ".
 import { teamFacts } from "./teamFacts";
 import { clearTeamChat, listTeamMessages, postTeamMessage, recentTeamMessages, userMessagesToday } from "./teamMessages";
 import { cleanUserText, marker, readMarkers, type ThreadMsg } from "./thread";
-import { approveStep, cancelStep, openApproval } from "@/lib/pod/decisions";
+import { approvalCounts, approveStep, cancelStep, listPendingApprovals, openApproval, stopRun, type PendingApproval } from "@/lib/pod/decisions";
 import { openLeadsFor, startAct } from "./act";
 import { decodePicker, leadsNamedIn, wantsEveryone, type PickLead } from "./leadPick";
 import { readYesNo } from "./yesNo";
@@ -26,7 +26,8 @@ import {
   readTypedAnswer,
   type Brief,
 } from "./scrapeBrief";
-import { chatLeads, lastBrief, searchStep } from "./search";
+import { chatLeads, lastBrief, searchStep, teamLeadOptions } from "./search";
+import { reviewLeads } from "@/lib/leads/store";
 
 const signedOut = { ok: false as const, error: AUTH_TEXT.unreachable };
 const TEAM_GONE = "This team was deleted. Refresh the page.";
@@ -51,7 +52,13 @@ const lowerFirst = (s: string) => (s ? s[0].toLowerCase() + s.slice(1) : s);
 type Reply = { lines: Line[]; posted?: ThreadMsg[]; follow?: string };
 
 /** Works out the replies to one message (who says what). */
-async function reply(workspaceId: string, accountId: string, ctx: TeamContext, message: string): Promise<Reply> {
+async function reply(
+  workspaceId: string,
+  accountId: string,
+  ctx: TeamContext,
+  message: string,
+  picked: { id: string; name: string }[] = [],
+): Promise<Reply> {
   const { members, others } = ctx;
   const history = await recentTeamMessages(workspaceId, ctx.team.id, 11);
   const earlier = history.slice(0, -1);
@@ -65,6 +72,11 @@ async function reply(workspaceId: string, accountId: string, ctx: TeamContext, m
       const res = yn === "yes" ? await approveStep(workspaceId, ctx.team.id, open) : await cancelStep(workspaceId, ctx.team.id, open);
       if (res.ok) return { lines: [], posted: res.posted, follow: res.follow };
     }
+  }
+  // "stop" / "cancel" while the team's steps are running or waiting: stop the run.
+  if (yn === "no" && /^\s*(stop|cancel|abort)\b/i.test(message.replace(/@[\p{L}\p{N}_'-]+/gu, " ").trim())) {
+    const res = await stopRun(workspaceId, ctx.team.id);
+    if (res?.ok) return { lines: [], posted: res.posted };
   }
 
   const last = earlier[earlier.length - 1];
@@ -169,7 +181,11 @@ async function reply(workspaceId: string, accountId: string, ctx: TeamContext, m
   }
   let leads: string[] | "all" | undefined;
   let whoLabel: string | undefined;
-  if (route.cap === "outreach") {
+  if (picked.length) {
+    // Leads picked with /lead: the step works on exactly these.
+    leads = picked.map((p) => p.id);
+    whoLabel = namesOf(picked.map((p) => ({ ...p, company: "", score: 0 })), leads);
+  } else if (route.cap === "outreach") {
     const open = await openLeadsFor(workspaceId, route.agentId, pool ?? ctx.team.id);
     const named = leadsNamedIn(message, open);
     if (wantsEveryone(message)) {
@@ -233,7 +249,7 @@ function namesOf(leads: PickLead[], ids: string[]): string {
  * Sends one message to a team and returns the stored message and the replies.
  * Over 2000 characters or over 300 messages a day is refused (and not stored).
  */
-export async function teamChat(teamId: string, message: string) {
+export async function teamChat(teamId: string, message: string, leadIds: string[] = []) {
   const s = await getSession();
   if (!s) return signedOut;
   const id = String(teamId ?? "");
@@ -245,12 +261,19 @@ export async function teamChat(teamId: string, message: string) {
   if (!ctx) return { ok: false as const, error: TEAM_GONE };
   if ((await userMessagesToday(s.accountId)) >= MESSAGES_PER_DAY) return { ok: false as const, error: LIMIT_TEXT.messages };
 
+  // Leads picked with /lead must belong to this team. Picking a waiting lead also accepts it.
+  const wanted = (Array.isArray(leadIds) ? leadIds : []).map(String).filter((x) => /^[0-9a-f-]{36}$/i.test(x)).slice(0, 25);
+  const options = wanted.length ? await teamLeadOptions(s.userId, ctx.members.map((m) => m.id)) : [];
+  const picked = options.filter((o) => wanted.includes(o.id));
+  const toAccept = picked.filter((p) => p.review === "pending").map((p) => p.id);
+  if (toAccept.length) await reviewLeads(s.userId, toAccept, "accepted");
+
   const mine = await postTeamMessage(s.userId, id, "me", text);
   if (!mine) return { ok: false as const, error: "The app's storage isn't connected." };
 
   let out: Reply;
   try {
-    out = await reply(s.userId, s.accountId, ctx, text);
+    out = await reply(s.userId, s.accountId, ctx, text, picked);
   } catch (err) {
     console.error("[chat] reply failed:", err instanceof Error ? err.message : err);
     out = { lines: [{ who: ctx.members[0]?.id ?? "system", text: LOCAL_ERROR }] };
@@ -275,6 +298,20 @@ export async function approveJob(teamId: string, jobId: string) {
   const res = await approveStep(s.userId, String(teamId), String(jobId));
   if (!res.ok) return res;
   return { ok: true as const, replies: res.posted as ThreadMsg[], follow: res.follow ?? null };
+}
+
+/** Waiting approvals per team (the chat home slides). */
+export async function getApprovalCounts(): Promise<{ teamId: string; n: number }[]> {
+  const s = await getSession();
+  if (!s) return [];
+  return approvalCounts(s.userId);
+}
+
+/** Steps of this team waiting for Proceed (the team page's Pending approvals). */
+export async function getPendingApprovals(teamId: string): Promise<PendingApproval[]> {
+  const s = await getSession();
+  if (!s || !isTeamId(String(teamId))) return [];
+  return listPendingApprovals(s.userId, String(teamId));
 }
 
 /** The Cancel button: every waiting step of the team stops, and a summary is posted. */
@@ -324,7 +361,21 @@ export type ChatLead = {
   platform: string | null;
   profileUrl: string | null;
   review: string;
+  email: string;
+  research: { summary: string; angle: string } | null;
+  createdAt: Date;
 };
+
+export type LeadOption = { id: string; name: string; company: string; review: string };
+
+/** The /lead picker's list: this team's accepted and waiting leads. */
+export async function getTeamLeads(teamId: string): Promise<LeadOption[]> {
+  const s = await getSession();
+  if (!s || !isTeamId(String(teamId))) return [];
+  const ctx = await loadTeamContext(s.userId, String(teamId));
+  if (!ctx) return [];
+  return teamLeadOptions(s.userId, ctx.members.map((m) => m.id));
+}
 
 /** The leads behind a new leads card. */
 export async function getChatLeads(ids: string[]): Promise<ChatLead[]> {

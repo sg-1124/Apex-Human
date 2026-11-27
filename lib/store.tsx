@@ -40,6 +40,9 @@ type AppValue = AppInitial & {
   teamModal: { open: boolean; members: string[] };
   openTeamModal: (members?: string[]) => void;
   closeTeamModal: () => void;
+  /** A message the chat home hands to a team chat, sent once that chat opens. */
+  pendingSend: { teamId: string; text: string } | null;
+  setPendingSend: (v: { teamId: string; text: string } | null) => void;
 };
 
 const AppContext = createContext<AppValue | null>(null);
@@ -53,6 +56,7 @@ export function AppProvider({ initial, children }: { initial: AppInitial; childr
   const [teamModal, setTeamModal] = useState<{ open: boolean; members: string[] }>({ open: false, members: [] });
   const openTeamModal = useCallback((members: string[] = []) => setTeamModal({ open: true, members }), []);
   const closeTeamModal = useCallback(() => setTeamModal({ open: false, members: [] }), []);
+  const [pendingSend, setPendingSend] = useState<{ teamId: string; text: string } | null>(null);
   const toastId = useRef(0);
   const dataRef = useRef(data);
   dataRef.current = data;
@@ -112,6 +116,8 @@ export function AppProvider({ initial, children }: { initial: AppInitial; childr
       teamModal,
       openTeamModal,
       closeTeamModal,
+      pendingSend,
+      setPendingSend,
     }),
     [
       initial.user,
@@ -129,6 +135,7 @@ export function AppProvider({ initial, children }: { initial: AppInitial; childr
       teamModal,
       openTeamModal,
       closeTeamModal,
+      pendingSend,
     ],
   );
 

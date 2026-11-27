@@ -86,11 +86,22 @@ export async function searchStep(opts: {
     target: b.count ?? 10,
     teamId: opts.poolTeamId ?? ctx.team.id,
     ask: !auto,
-    extra: { chatTeamId: ctx.team.id, runId: randomUUID(), brief: b },
+    extra: { chatTeamId: ctx.team.id, runId: randomUUID(), brief: b, pod: true },
   });
   if (!res.ok) return { lines: [{ who: agentId, text: res.error }] };
   if (!auto) return { lines: [{ who: agentId, text: `${readyText(b)}${marker("approve", res.jobId)}` }] };
   return { lines: [{ who: agentId, text: `${SEARCH_START}${marker("run", res.jobId)}` }], follow: res.jobId };
+}
+
+/** The team's leads for the /lead picker: accepted and waiting ones, best score first. */
+export async function teamLeadOptions(workspaceId: string, agentIds: string[]) {
+  if (!db || agentIds.length === 0) return [];
+  return db
+    .select({ id: leads.id, name: leads.name, company: leads.company, review: leads.review })
+    .from(leads)
+    .where(and(eq(leads.userId, workspaceId), inArray(leads.agentId, agentIds), inArray(leads.review, ["accepted", "pending"])))
+    .orderBy(desc(leads.score), desc(leads.createdAt))
+    .limit(300);
 }
 
 /** Leads for the new leads card, in the order given. */
@@ -106,6 +117,9 @@ export async function chatLeads(workspaceId: string, ids: string[]) {
       platform: leads.platform,
       profileUrl: leads.profileUrl,
       review: leads.review,
+      email: leads.email,
+      research: leads.research,
+      createdAt: leads.createdAt,
     })
     .from(leads)
     .where(and(eq(leads.userId, workspaceId), inArray(leads.id, ids)));

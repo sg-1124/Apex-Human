@@ -22,7 +22,8 @@ import { UserFacingError, userMessageOf } from "./errors";
 import { AI_KINDS, ERROR_TEXT, batchOf, type RunKind } from "./limits";
 import { loadAgent, pickLeads, poolOf, type WorkLead } from "./pool";
 import { CLAIM_BUDGET_MS, LEADS_AT_ONCE, LEAD_BUDGET_MS, PER_LEAD_MS, RETRIEVE_K, withDeadline } from "./runtime";
-import { claimJob, failJob, finishJob, reapStaleJobs, writeJobResult, type ClaimedJob } from "./store";
+import { reapAndReport } from "./reap";
+import { claimJob, failJob, finishJob, writeJobResult, type ClaimedJob } from "./store";
 
 const WORK_LABEL: Record<RunKind, [active: string, done: (n: number) => string]> = {
   assess: ["Reviewing leads", (n) => `Reviewed ${n} ${n === 1 ? "lead" : "leads"}`],
@@ -60,6 +61,7 @@ async function workOne(
   teamGoal: string,
   lead: WorkLead,
   counts: Counts,
+  passIds: string[],
 ): Promise<string> {
   switch (kind) {
     case "research": {
@@ -79,6 +81,8 @@ async function workOne(
       await applyAssessResult(ctx, lead, r);
       counts.assessed++;
       counts[r.accept ? "accepted" : "dismissed"]++;
+      // Only accepted leads go on to the next step.
+      if (r.accept) passIds.push(lead.id);
       return r.accept ? `Accepted · ${r.score}` : "Dismissed";
     }
     case "match": {
@@ -123,8 +127,10 @@ const START_COUNTS: Record<RunKind, Counts> = {
 export async function runJob(job: ClaimedJob, runStart = Date.now()): Promise<void> {
   const counts: Counts = { ...START_COUNTS[job.kind], failed: 0, skipped: 0 };
   const leadIds: string[] = [];
-  const log = createStepLog((steps) => writeJobResult(job.id, { ...counts, leadIds, steps }));
-  const result = () => ({ ...counts, leadIds, steps: log.steps() });
+  /** The leads the next step of a chain gets: the ones this step finished (accepted ones after a review). */
+  const passIds: string[] = [];
+  const log = createStepLog((steps) => writeJobResult(job.id, { ...counts, leadIds, passIds, steps }));
+  const result = () => ({ ...counts, leadIds, passIds, steps: log.steps() });
 
   try {
     const agent = await loadAgent(job.userId, job.agentId);
@@ -155,7 +161,8 @@ export async function runJob(job: ClaimedJob, runStart = Date.now()): Promise<vo
           return;
         }
         try {
-          const note = await withDeadline(workOne(job.kind, ctx, engineAgent, teamGoal, lead, counts), PER_LEAD_MS);
+          const note = await withDeadline(workOne(job.kind, ctx, engineAgent, teamGoal, lead, counts, passIds), PER_LEAD_MS);
+          if (job.kind !== "assess") passIds.push(lead.id);
           log.item("work", { title: lead.name, meta: note, kind: "done" });
         } catch (err) {
           counts.failed++;
@@ -198,7 +205,7 @@ export async function runJob(job: ClaimedJob, runStart = Date.now()): Promise<vo
  */
 export async function drainJobs(opts: { workspaceId?: string; max: number }): Promise<{ ran: number; reaped: number }> {
   const start = Date.now();
-  const reaped = await reapStaleJobs(opts.workspaceId);
+  const reaped = await reapAndReport(opts.workspaceId);
   let ran = 0;
   while (ran < opts.max && Date.now() - start < CLAIM_BUDGET_MS) {
     const job = await claimJob(opts.workspaceId);

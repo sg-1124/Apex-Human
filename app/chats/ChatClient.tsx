@@ -3,7 +3,17 @@
 import Image from "next/image";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import Icon from "@/components/landing/Icon";
-import { answerScrape, answerWritePick, approveJob, clearChat, getThread, rejectJob, teamChat } from "@/lib/chat/actions";
+import {
+  answerScrape,
+  answerWritePick,
+  approveJob,
+  clearChat,
+  getTeamLeads,
+  getThread,
+  rejectJob,
+  teamChat,
+  type LeadOption,
+} from "@/lib/chat/actions";
 import { runQueuedJobs } from "@/lib/jobs/useAgentWork";
 import { ApproveCard, LeadsCard, RepliesCard, ScrapeCard, WritePickCard } from "./cards";
 import ScrapeProgress from "./ScrapeProgress";
@@ -22,7 +32,7 @@ const WAITING = "__waiting__";
 const firstName = (n: string) => n.trim().split(/\s+/)[0] ?? n;
 
 export default function ChatClient({ teamId }: { teamId: string }) {
-  const { data, showToast, setActiveTeamId, refreshNavCounts } = useApp();
+  const { data, showToast, setActiveTeamId, refreshNavCounts, pendingSend, setPendingSend } = useApp();
   const team = data.teams.find((t) => t.id === teamId)!;
   const removed = useMemo(() => removedIds(data), [data]);
   const members = useMemo(
@@ -39,6 +49,8 @@ export default function ChatClient({ teamId }: { teamId: string }) {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [leadOpts, setLeadOpts] = useState<LeadOption[]>([]);
+  const [picked, setPicked] = useState<{ id: string; name: string }[]>([]);
   const feed = useRef<HTMLDivElement>(null);
   const feedInner = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -76,6 +88,22 @@ export default function ChatClient({ teamId }: { teamId: string }) {
     };
   }, [teamId]);
 
+  // The team's leads for /lead, refreshed when the thread changes size (new leads may have arrived).
+  useEffect(() => {
+    getTeamLeads(teamId)
+      .then(setLeadOpts)
+      .catch(() => {});
+  }, [teamId, thread.length]);
+
+  // A message typed on the chat home is sent here once the thread has loaded.
+  useEffect(() => {
+    if (!loaded || !pendingSend || pendingSend.teamId !== teamId) return;
+    const t = pendingSend.text;
+    setPendingSend(null);
+    void send(t, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded, pendingSend, teamId]);
+
   // Stay at the bottom when new messages arrive, if the reader was near the bottom (or just sent).
   const onScroll = () => {
     const el = feed.current;
@@ -97,7 +125,7 @@ export default function ChatClient({ teamId }: { teamId: string }) {
     return () => ro.disconnect();
   }, [loaded]);
 
-  async function send(quick?: string) {
+  async function send(quick?: string, fromHome = false) {
     const body = (quick ?? text).trim();
     if (!body || sending) return;
     setSending(true);
@@ -107,15 +135,18 @@ export default function ChatClient({ teamId }: { teamId: string }) {
     setThread((cur) => [...cur, local]);
     const sentAt = Date.now();
     pacing.current = true;
+    // Leads picked with /lead whose «pill» is still in the message.
+    const leadIds = quick === undefined ? picked.filter((p) => body.includes(`«${p.name}»`)).map((p) => p.id) : [];
+    if (quick === undefined) setPicked([]);
     // While the team thinks, show typing dots (with no name yet) after a short pause.
     const thinking = setTimeout(() => setTyping((t) => t ?? WAITING), PAUSE_NEW_MS);
     try {
-      const res = await teamChat(teamId, body);
+      const res = await teamChat(teamId, body, leadIds);
       clearTimeout(thinking);
       setTyping(null);
       if (!res.ok) {
         setThread((cur) => cur.filter((m) => m !== local));
-        if (quick === undefined) setText(body);
+        if (quick === undefined || fromHome) setText(body);
         showToast(res.error, "error");
         return;
       }
@@ -203,6 +234,22 @@ export default function ChatClient({ teamId }: { teamId: string }) {
     showToast("Chat cleared");
   }
 
+  // The /lead list: shown while the text ends with "/lead" and an optional name.
+  const slash = text.match(/(?:^|\s)\/lead(?:\s+([^«»\n]*))?$/i);
+  const leadList = slash
+    ? leadOpts
+        .filter((l) => {
+          const q = (slash[1] ?? "").trim().toLowerCase();
+          return !picked.some((p) => p.id === l.id) && (!q || l.name.toLowerCase().includes(q) || l.company.toLowerCase().includes(q));
+        })
+        .slice(0, 6)
+    : [];
+  const pickLead = (l: LeadOption) => {
+    setText((t) => t.replace(/\/lead(?:\s+[^«»\n]*)?$/i, `«${l.name}» `));
+    setPicked((p) => [...p, { id: l.id, name: l.name }]);
+    input.current?.focus();
+  };
+
   // The @ list: shown while the last word starts with "@".
   const atWord = text.match(/(?:^|\s)@([\p{L}\p{N}_'-]*)$/u);
   const atList = atWord
@@ -216,8 +263,20 @@ export default function ChatClient({ teamId }: { teamId: string }) {
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      if (atList.length && atWord) pickMention(atList[0].name);
+      if (leadList.length) pickLead(leadList[0]);
+      else if (atList.length && atWord) pickMention(atList[0].name);
       else void send();
+      return;
+    }
+    // Backspace right after a «lead» pill deletes the whole pill.
+    const el = e.currentTarget;
+    if (e.key === "Backspace" && el.selectionStart === el.selectionEnd && el.selectionStart === text.length) {
+      const m = text.match(/«([^«»]+)»\s?$/);
+      if (m) {
+        e.preventDefault();
+        setText(text.slice(0, m.index));
+        setPicked((p) => p.filter((x) => x.name !== m[1]));
+      }
     }
   };
 
@@ -230,7 +289,6 @@ export default function ChatClient({ teamId }: { teamId: string }) {
     const run = marks.find((k) => k.kind === "run");
     const pick = marks.find((k) => k.kind === "writepick");
     const scrape = marks.find((k) => k.kind === "scrape");
-    const leadsMark = marks.find((k) => k.kind === "leads");
     const replies = marks.find((k) => k.kind === "replies");
     return (
       <>
@@ -242,7 +300,6 @@ export default function ChatClient({ teamId }: { teamId: string }) {
             onSend={(b) => void decide(() => answerScrape(teamId, msg.who, b))}
           />
         )}
-        {leadsMark && <LeadsCard key={`leads-${msg.id}`} ids={leadsMark.payload.split(",").filter(Boolean)} />}
         {replies && <RepliesCard key={`replies-${msg.id}`} payload={replies.payload} busy={sending} onPick={(t) => void send(t)} />}
         {run && (
           <div className="ch-card ch-run">
@@ -363,6 +420,11 @@ export default function ChatClient({ teamId }: { teamId: string }) {
                   <div className="lp-bubble lp-bubble-agent ch-bubble">
                     <Rich text={body} />
                   </div>
+                  {(() => {
+                    // The new leads card stays on its message; the other cards show only under the last one.
+                    const lm = readMarkers(m.text).find((k) => k.kind === "leads");
+                    return lm ? <LeadsCard ids={lm.payload.split(",").filter(Boolean)} /> : null;
+                  })()}
                   {i === thread.length - 1 && !typing && renderCards(m)}
                 </div>
               </div>
@@ -390,7 +452,24 @@ export default function ChatClient({ teamId }: { teamId: string }) {
       </div>
 
       <div className="ch-composer-wrap">
-        {atList.length > 0 && (
+        {slash && (
+          <ul className="ch-at" role="listbox" aria-label="Pick a lead">
+            {leadList.length === 0 ? (
+              <li className="ch-at-empty">No leads match.</li>
+            ) : (
+              leadList.map((l) => (
+                <li key={l.id}>
+                  <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => pickLead(l)}>
+                    <span className={`ch-dot is-${l.review}`} aria-hidden="true" />
+                    <strong>{l.name}</strong>
+                    <span>{l.company || (l.review === "pending" ? "To review" : "Accepted")}</span>
+                  </button>
+                </li>
+              ))
+            )}
+          </ul>
+        )}
+        {!slash && atList.length > 0 && (
           <ul className="ch-at" role="listbox" aria-label="Mention an agent">
             {atList.map((m) => (
               <li key={m.id}>
@@ -431,13 +510,21 @@ function Rich({ text, mine = false }: { text: string; mine?: boolean }) {
       {text.split("\n").map((line, i) => (
         <Fragment key={i}>
           {i > 0 && <br />}
-          {splitMentions(line).map((p, j) =>
-            p.mention ? (
-              <span key={j} className={`lp-mention${mine ? " ch-mention-mine" : ""}`}>
-                {p.text}
+          {line.split(/(«[^«»]+»)/).map((chunk, k) =>
+            /^«[^«»]+»$/.test(chunk) ? (
+              <span key={`l${k}`} className={`ch-lead-pill${mine ? " is-mine" : ""}`}>
+                {chunk.slice(1, -1)}
               </span>
             ) : (
-              <Fragment key={j}>{p.text}</Fragment>
+              splitMentions(chunk).map((p, j) =>
+                p.mention ? (
+                  <span key={`${k}-${j}`} className={`lp-mention${mine ? " ch-mention-mine" : ""}`}>
+                    {p.text}
+                  </span>
+                ) : (
+                  <Fragment key={`${k}-${j}`}>{p.text}</Fragment>
+                ),
+              )
             ),
           )}
         </Fragment>

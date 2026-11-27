@@ -13,7 +13,8 @@ import { ERROR_TEXT } from "./limits";
 import { targetOf } from "./targets";
 import { loadAgent, poolOf } from "./pool";
 import { withDeadline } from "./runtime";
-import { failJob, finishJob, reapStaleJobs, writeJobResult } from "./store";
+import { reapAndReport } from "./reap";
+import { failJob, finishJob, writeJobResult } from "./store";
 
 export const SCRAPE_DEADLINE_MS = 45_000;
 const SHOW_SOURCES = 6;
@@ -203,7 +204,7 @@ export async function runScrape(job: ClaimedScrape): Promise<void> {
 
 /** Cron: one queued search from any workspace (up to 3 tries to claim one). */
 export async function drainScrape(): Promise<{ ran: number; reaped: number }> {
-  const reaped = await reapStaleJobs();
+  const reaped = await reapAndReport();
   for (let i = 0; i < 3; i++) {
     const job = await claimScrape({});
     if (!job) continue;

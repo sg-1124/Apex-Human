@@ -68,7 +68,8 @@ export async function startAct(opts: {
     batchSize: POD_BATCH,
     teamId: poolTeam,
     ask: !auto,
-    extra: { chatTeamId: ctx.team.id, runId: randomUUID() },
+    // pod: when this step ends, the next team member takes over (the chain).
+    extra: { chatTeamId: ctx.team.id, runId: randomUUID(), pod: true },
   });
   if (!res.ok) return { lines: [{ who: agentId, text: res.error }] };
   if (!auto) return { lines: [{ who: agentId, text: `${askText(cap, res.leadCount, opts.whoLabel)}${marker("approve", res.jobId)}` }] };

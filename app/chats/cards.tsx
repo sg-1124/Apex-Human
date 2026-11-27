@@ -3,7 +3,10 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { tierOf } from "@/lib/ai/engineTypes";
+import Modal from "@/components/Modal";
 import { getChatLeads, type ChatLead } from "@/lib/chat/actions";
+import { reviewLeads } from "@/lib/leads/actions";
+import { useApp } from "@/lib/store";
 import { decodePicker } from "@/lib/chat/leadPick";
 import { ANY_PRODUCT, ANYWHERE, COUNT_CHOICES, decodeCard, missing, type Brief } from "@/lib/chat/scrapeBrief";
 import { safeUrl } from "@/lib/url/safeUrl";
@@ -81,10 +84,91 @@ export function ScrapeCard({ payload, busy, onSend }: { payload: string; busy: b
   );
 }
 
-/** The new leads card: 5 rows, then "Show all N". */
+/** The lead overview: who they are, why they fit, how to reach them, research, and Accept / Dismiss. */
+function LeadOverview({ lead, onClose, onReviewed }: { lead: ChatLead; onClose: () => void; onReviewed: (review: string) => void }) {
+  const { showToast } = useApp();
+  const [busy, setBusy] = useState(false);
+  const url = safeUrl(lead.profileUrl ?? "");
+  const mail = lead.email ? `mailto:${lead.email}` : "";
+
+  async function review(verdict: "accepted" | "dismissed") {
+    setBusy(true);
+    const res = await reviewLeads([lead.id], verdict);
+    setBusy(false);
+    if (!res.ok) return showToast(res.error, "error");
+    showToast(`${lead.name} ${verdict}`);
+    onReviewed(verdict);
+  }
+
+  return (
+    <Modal open onClose={onClose} title="Lead overview">
+      <div className="ld-detail-head">
+        <span className={`wz-chip ch-review is-${lead.review}`}>
+          {lead.review === "accepted" ? "Accepted" : lead.review === "dismissed" ? "Dismissed" : "To review"}
+        </span>
+        {lead.platform && <span className="wz-chip">{lead.platform}</span>}
+      </div>
+      <h3 className="ld-detail-name">{lead.name}</h3>
+      {(lead.title || lead.company) && <p className="pg-note">{[lead.title, lead.company].filter(Boolean).join(" · ")}</p>}
+      {lead.fitReason && (
+        <div className="ld-sec">
+          <h4>{lead.review === "dismissed" ? "Not a fit" : "Why it fits"}</h4>
+          <p className="ch-lead-why">{lead.fitReason}</p>
+        </div>
+      )}
+      <div className="ld-sec">
+        <h4>Contact</h4>
+        <div className="em-actions">
+          {mail && (
+            <a className="lp-btn lp-btn-ghost lp-btn-sm" href={mail}>
+              {lead.email}
+            </a>
+          )}
+          {url && (
+            <a className="lp-btn lp-btn-ghost lp-btn-sm" href={url} target="_blank" rel="noopener noreferrer">
+              Open profile or post ↗
+            </a>
+          )}
+          {!mail && !url && <span className="pg-note">No contact details yet.</span>}
+        </div>
+      </div>
+      {lead.research?.summary && (
+        <div className="ld-sec ld-research">
+          <h4>Research</h4>
+          <p>{lead.research.summary}</p>
+          {lead.research.angle && (
+            <p>
+              <b>Angle:</b> {lead.research.angle}
+            </p>
+          )}
+        </div>
+      )}
+      <p className="wz-hint ld-sec">Found {new Date(lead.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}</p>
+      <div className="tm-actions">
+        {lead.review !== "accepted" && (
+          <button type="button" className="lp-btn lp-btn-primary lp-btn-sm" onClick={() => void review("accepted")} disabled={busy}>
+            Accept
+          </button>
+        )}
+        {lead.review !== "dismissed" && (
+          <button type="button" className="lp-btn lp-btn-ghost lp-btn-sm" onClick={() => void review("dismissed")} disabled={busy}>
+            Dismiss
+          </button>
+        )}
+        <Link href="/leads" className="lp-btn lp-btn-ghost lp-btn-sm">
+          Open in Leads →
+        </Link>
+      </div>
+    </Modal>
+  );
+}
+
+/** The new leads card: 5 rows, then "Show all N". A name opens the lead overview. */
 export function LeadsCard({ ids }: { ids: string[] }) {
+  const { refreshNavCounts } = useApp();
   const [list, setList] = useState<ChatLead[] | null>(null);
   const [all, setAll] = useState(false);
+  const [open, setOpen] = useState<ChatLead | null>(null);
   const key = ids.join(",");
   useEffect(() => {
     let live = true;
@@ -95,6 +179,11 @@ export function LeadsCard({ ids }: { ids: string[] }) {
       live = false;
     };
   }, [key]);
+  const reviewed = (id: string, review: string) => {
+    setList((cur) => (cur ? cur.map((l) => (l.id === id ? { ...l, review } : l)) : cur));
+    setOpen(null);
+    void refreshNavCounts();
+  };
   if (!list) return <p className="pg-note">Loading the leads…</p>;
   if (list.length === 0) return null;
   const shown = all ? list : list.slice(0, 5);
@@ -106,7 +195,9 @@ export function LeadsCard({ ids }: { ids: string[] }) {
           return (
             <li key={l.id} className="ch-lead">
               <div className="ch-lead-top">
-                <span className="ch-pick-name">{l.name}</span>
+                <button type="button" className="tbl-link ch-pick-name" onClick={() => setOpen(l)}>
+                  {l.name}
+                </button>
                 {l.platform && <span className="wz-chip">{l.platform}</span>}
                 <span className={`wz-chip ch-review is-${l.review}`}>{l.review === "accepted" ? "Accepted" : l.review === "dismissed" ? "Dismissed" : "To review"}</span>
               </div>
@@ -135,6 +226,7 @@ export function LeadsCard({ ids }: { ids: string[] }) {
           Open in Leads →
         </Link>
       </div>
+      {open && <LeadOverview lead={open} onClose={() => setOpen(null)} onReviewed={(r) => reviewed(open.id, r)} />}
     </div>
   );
 }

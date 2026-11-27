@@ -14,6 +14,7 @@ import { TEAM_ICONS, coverageOf, teamSubtitle } from "@/lib/teams/membership";
 import { useTeamStats } from "@/lib/teams/useStats";
 import { useTeamMembersMap, useTeamOps } from "@/lib/teams/useTeamOps";
 import { agentImage, statusPill } from "@/lib/visuals";
+import PendingApprovals from "./PendingApprovals";
 
 const STATUS_LABEL: Record<string, string> = {
   new: "New",
@@ -242,6 +243,8 @@ export default function TeamClient({ id }: { id: string }) {
           </ul>
         )}
       </section>
+
+      <PendingApprovals teamId={id} nameOf={nameOf} />
 
       <section className="lp-card ad-sec">
         <h3 className="ad-sec-title">Shared goal</h3>

@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useRef, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { useFocusTrap } from "@/lib/useFocusTrap";
 import Icon from "./landing/Icon";
 
@@ -23,7 +24,7 @@ export default function Modal({
   useFocusTrap(panel, open, onClose);
   if (!open) return null;
 
-  return (
+  const node = (
     <div className="md-overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div ref={panel} className="md-panel" role="dialog" aria-modal="true" aria-labelledby={titleId} style={{ maxWidth: width }}>
         <div className="md-head">
@@ -38,4 +39,6 @@ export default function Modal({
       </div>
     </div>
   );
+  // Drawn at the end of the page, so a window opened from inside a card or a scrolling list sits above everything.
+  return typeof document === "undefined" ? node : createPortal(node, document.body);
 }

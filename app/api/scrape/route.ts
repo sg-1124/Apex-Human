@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getSession } from "@/lib/auth/session";
 import { claimScrape, runScrape } from "@/lib/jobs/scrape";
-import { reapStaleJobs } from "@/lib/jobs/store";
+import { reapAndReport } from "@/lib/jobs/reap";
 
 export const dynamic = "force-dynamic";
 export const fetchCache = "force-no-store";
@@ -15,7 +15,7 @@ export async function POST(req: NextRequest) {
   const jobId = String(body.jobId ?? "");
   if (!/^[0-9a-f-]{36}$/i.test(jobId)) return NextResponse.json({ error: "That search wasn't found." }, { status: 400 });
   try {
-    await reapStaleJobs(s.userId);
+    await reapAndReport(s.userId);
     const job = await claimScrape({ workspaceId: s.userId, jobId });
     if (!job) return NextResponse.json({ ran: 0 });
     await runScrape(job);
